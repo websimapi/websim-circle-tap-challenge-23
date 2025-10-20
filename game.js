@@ -45,6 +45,9 @@ export class Game {
         this.onGameOver = null;
         this.onScoreUpdate = null;
         this.onLevelUp = null;
+
+        // Start the permanent render loop
+        this.animationFrameId = requestAnimationFrame((t) => this.renderLoop(t));
     }
 
     resizeCanvas() {
@@ -80,9 +83,7 @@ export class Game {
         this.radius = this.size * 0.4;
         this.lineWidth = this.size * difficulties[this.currentDifficulty].trackWidthFactor;
         
-        if (this.gameState !== 'playing') {
-            this.draw();
-        }
+        // No need to call draw() here anymore, the render loop handles it.
     }
 
     generateNewTarget() {
@@ -114,7 +115,6 @@ export class Game {
         this.generateNewTarget();
         
         this.gameState = 'playing';
-        this.replayFrames = [];
         this.replayConfig = {
             difficulty: this.currentDifficulty,
             difficulties,
@@ -122,8 +122,7 @@ export class Game {
         };
 
         this.lastFrameTime = performance.now();
-        if (this.animationFrameId) cancelAnimationFrame(this.animationFrameId);
-        this.animationFrameId = requestAnimationFrame((t) => this.gameLoop(t));
+        // The animationFrame is already running, no need to start/stop it.
 
         if (this.onScoreUpdate) this.onScoreUpdate(this.score);
         if (this.onLevelUp) this.onLevelUp(this.level, true); // Pass true to indicate initial level
@@ -133,7 +132,7 @@ export class Game {
         playFail();
         this.gameState = 'gameover';
         
-        if (this.animationFrameId) cancelAnimationFrame(this.animationFrameId);
+        // No need to cancel animation frame, render loop continues.
         
         this.replayFrames.push({
             angle: this.angle,
@@ -230,9 +229,8 @@ export class Game {
     draw() {
         this.ctx.clearRect(0, 0, this.size, this.size);
 
-        if (this.gameState === 'playing') {
-            this.drawVisualizer();
-        }
+        // Always draw the visualizer if audio is playing
+        this.drawVisualizer();
 
         this.ctx.save();
         this.ctx.translate(this.size / 2, this.size / 2);
@@ -268,12 +266,7 @@ export class Game {
         this.ctx.restore();
     }
 
-    gameLoop(currentTime) {
-        if (this.gameState !== 'playing') return;
-
-        const deltaTime = (currentTime - this.lastFrameTime) / 1000;
-        this.lastFrameTime = currentTime;
-
+    updateGameLogic(deltaTime, currentTime) {
         // Smooth color interpolation
         const lerpFactor = Math.min(deltaTime * 2.5, 1);
         this.currentColorHsl.h += (this.targetColorHsl.h - this.currentColorHsl.h) * lerpFactor;
@@ -292,9 +285,21 @@ export class Game {
             targetColor: this.currentColorHsl.toString(),
             timestamp: currentTime,
         });
+    }
+
+    renderLoop(currentTime) {
+        if (!this.lastFrameTime) { // First frame initialization
+            this.lastFrameTime = currentTime;
+        }
+        const deltaTime = (currentTime - this.lastFrameTime) / 1000;
+        this.lastFrameTime = currentTime;
+
+        if (this.gameState === 'playing') {
+            this.updateGameLogic(deltaTime, currentTime);
+        }
 
         this.draw();
-        this.animationFrameId = requestAnimationFrame((t) => this.gameLoop(t));
+        this.animationFrameId = requestAnimationFrame((t) => this.renderLoop(t));
     }
 
     handleTap() {
@@ -343,7 +348,7 @@ export class Game {
     }
 
     reset() {
-        if (this.animationFrameId) cancelAnimationFrame(this.animationFrameId);
+        // No need to manage animationFrameId, it's always running.
         this.gameState = 'start';
         this.score = 0;
         this.level = 1;
